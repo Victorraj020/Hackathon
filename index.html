@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Google Maps with Indian States</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+        }
+        
+        #map {
+            height: 100vh;
+            width: 100%;
+        }
+        
+        .controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 1000;
+            background: white;
+            padding: 15px;
+            border-radius: 5px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            max-width: 250px;
+        }
+        
+        .controls button {
+            display: block;
+            margin: 5px 0;
+            padding: 8px 12px;
+            background: #4285f4;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        
+        .controls button:hover {
+            background: #3367d6;
+        }
+        
+        .controls h3 {
+            margin: 0 0 10px 0;
+            font-size: 14px;
+            color: #333;
+        }
+        
+        .state-selection {
+            margin: 15px 0;
+            border-top: 1px solid #eee;
+            padding-top: 10px;
+        }
+        
+        .state-selection h4 {
+            margin: 0 0 10px 0;
+            font-size: 13px;
+            color: #333;
+        }
+        
+        .state-checkbox {
+            display: flex;
+            align-items: center;
+            margin: 5px 0;
+            font-size: 12px;
+        }
+        
+        .state-checkbox input[type="checkbox"] {
+            margin-right: 8px;
+        }
+        
+        .state-checkbox label {
+            cursor: pointer;
+            color: #555;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    
+    <div class="controls">
+        <h3>Map Controls</h3>
+        <button onclick="rotateLeft()">Rotate Left</button>
+        <button onclick="rotateRight()">Rotate Right</button>
+        <button onclick="tiltUp()">Tilt Up</button>
+        <button onclick="tiltDown()">Tilt Down</button>
+        
+        <div class="state-selection">
+            <h4>Select States to Display:</h4>
+            <div class="state-checkbox">
+                <input type="checkbox" id="madhya-pradesh" checked onchange="toggleState('madhya-pradesh')">
+                <label for="madhya-pradesh">Madhya Pradesh</label>
+            </div>
+            <div class="state-checkbox">
+                <input type="checkbox" id="tripura" checked onchange="toggleState('tripura')">
+                <label for="tripura">Tripura</label>
+            </div>
+            <div class="state-checkbox">
+                <input type="checkbox" id="odisha" checked onchange="toggleState('odisha')">
+                <label for="odisha">Odisha</label>
+            </div>
+            <div class="state-checkbox">
+                <input type="checkbox" id="telangana" checked onchange="toggleState('telangana')">
+                <label for="telangana">Telangana</label>
+            </div>
+            <div class="state-checkbox">
+                <input type="checkbox" id="karnataka" checked onchange="toggleState('karnataka')">
+                <label for="karnataka">Karnataka</label>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let map;
+        let currentHeading = 0;
+        let currentTilt = 45;
+        let statePolygons = {};
+
+        function initMap() {
+            // Initialize the map
+            map = new google.maps.Map(document.getElementById("map"), {
+                center: { lat: 22.9734, lng: 78.6569 }, // India center
+                zoom: 6,
+                // mapId: "YOUR_MAP_ID", // Your Map ID (optional)
+                tilt: 45, // Default tilt
+                heading: 0,
+                mapTypeId: google.maps.MapTypeId.ROADMAP,
+                gestureHandling: 'greedy', // Enable Shift+Drag for rotation
+                tiltGestures: true,
+                rotateGestures: true
+            });
+
+            // Add state polygons
+            addStatePolygons();
+        }
+
+        function addStatePolygons() {
+            // Load GeoJSON data and create polygons for the 5 states
+            fetch('in.json')
+                .then(response => response.json())
+                .then(data => {
+                    const targetStates = [
+                        { id: "madhya-pradesh", name: "Madhya Pradesh", geoName: "Madhya Pradesh" },
+                        { id: "odisha", name: "Odisha", geoName: "Orissa" },
+                        { id: "telangana", name: "Telangana", geoName: "Telangana" },
+                        { id: "tripura", name: "Tripura", geoName: "Tripura" },
+                        { id: "karnataka", name: "Karnataka", geoName: "Karnataka" }
+                    ];
+
+                    targetStates.forEach(stateInfo => {
+                        const feature = data.features.find(f => f.properties.name === stateInfo.geoName);
+                        if (feature) {
+                            const polygon = new google.maps.Polygon({
+                                paths: convertGeoJSONToGoogleMaps(feature.geometry),
+                                strokeColor: "#000000",
+                                strokeOpacity: 1.0,
+                                strokeWeight: 2,
+                                fillColor: "#00FF00",
+                                fillOpacity: 0.3
+                            });
+
+                            polygon.setMap(map);
+                            statePolygons[stateInfo.id] = polygon;
+
+                            // Add click event listener
+                            polygon.addListener("click", () => {
+                                alert(`Clicked on ${stateInfo.name}`);
+                            });
+                        }
+                    });
+                })
+                .catch(error => {
+                    console.error('Error loading GeoJSON data:', error);
+                    // Fallback to simple rectangles if GeoJSON fails to load
+                    addFallbackPolygons();
+                });
+        }
+
+        function convertGeoJSONToGoogleMaps(geometry) {
+            if (geometry.type === 'MultiPolygon') {
+                // For MultiPolygon, we'll use the first polygon
+                return geometry.coordinates[0][0].map(coord => ({
+                    lat: coord[1],
+                    lng: coord[0]
+                }));
+            } else if (geometry.type === 'Polygon') {
+                return geometry.coordinates[0].map(coord => ({
+                    lat: coord[1],
+                    lng: coord[0]
+                }));
+            }
+            return [];
+        }
+
+        function addFallbackPolygons() {
+            // Simple fallback polygons if GeoJSON fails to load
+            const fallbackStates = [
+                { id: "madhya-pradesh", name: "Madhya Pradesh", coords: [
+                    { lat: 26.8667, lng: 75.8333 }, { lat: 26.8667, lng: 82.1667 },
+                    { lat: 21.1667, lng: 82.1667 }, { lat: 21.1667, lng: 75.8333 }
+                ]},
+                { id: "odisha", name: "Odisha", coords: [
+                    { lat: 22.5000, lng: 81.5000 }, { lat: 22.5000, lng: 87.5000 },
+                    { lat: 17.5000, lng: 87.5000 }, { lat: 17.5000, lng: 81.5000 }
+                ]},
+                { id: "telangana", name: "Telangana", coords: [
+                    { lat: 19.5000, lng: 77.0000 }, { lat: 19.5000, lng: 81.0000 },
+                    { lat: 15.5000, lng: 81.0000 }, { lat: 15.5000, lng: 77.0000 }
+                ]},
+                { id: "tripura", name: "Tripura", coords: [
+                    { lat: 24.5000, lng: 91.0000 }, { lat: 24.5000, lng: 92.5000 },
+                    { lat: 22.5000, lng: 92.5000 }, { lat: 22.5000, lng: 91.0000 }
+                ]},
+                { id: "karnataka", name: "Karnataka", coords: [
+                    { lat: 18.0000, lng: 74.0000 }, { lat: 18.0000, lng: 78.0000 },
+                    { lat: 11.0000, lng: 78.0000 }, { lat: 11.0000, lng: 74.0000 }
+                ]}
+            ];
+
+            fallbackStates.forEach(state => {
+                const polygon = new google.maps.Polygon({
+                    paths: state.coords,
+                    strokeColor: "#000000",
+                    strokeOpacity: 1.0,
+                    strokeWeight: 2,
+                    fillColor: "#00FF00",
+                    fillOpacity: 0.3
+                });
+
+                polygon.setMap(map);
+                statePolygons[state.id] = polygon;
+
+                polygon.addListener("click", () => {
+                    alert(`Clicked on ${state.name}`);
+                });
+            });
+        }
+
+        // Control functions
+        function rotateLeft() {
+            currentHeading = (currentHeading - 15) % 360;
+            map.setHeading(currentHeading);
+        }
+
+        function rotateRight() {
+            currentHeading = (currentHeading + 15) % 360;
+            map.setHeading(currentHeading);
+        }
+
+        function tiltUp() {
+            currentTilt = Math.min(currentTilt + 15, 67.5);
+            map.setTilt(currentTilt);
+        }
+
+        function tiltDown() {
+            currentTilt = Math.max(currentTilt - 15, 0);
+            map.setTilt(currentTilt);
+        }
+
+        // Toggle state visibility
+        function toggleState(stateId) {
+            const checkbox = document.getElementById(stateId);
+            const polygon = statePolygons[stateId];
+            
+            if (polygon) {
+                if (checkbox.checked) {
+                    polygon.setMap(map);
+                } else {
+                    polygon.setMap(null);
+                }
+            }
+        }
+    </script>
+
+    <!-- Load Google Maps JavaScript API -->
+    <script async defer
+        src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCwN5Yra1DSChNdIsja1SNM23dxB1CuFtY&callback=initMap&libraries=geometry">
+    </script>
+</body>
+</html>
